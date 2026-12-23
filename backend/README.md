@@ -38,9 +38,6 @@ app/
 ├── config.py    配置
 ├── db.py        数据库连接
 ├── models.py    数据表定义
-├── schemas.py   请求与响应模型
-├── security.py  密码哈希与 JWT
-├── deps.py      公共依赖
 ├── routers/     接口
 └── services/    业务逻辑
 ```

@@ -29,7 +29,5 @@ npm run build
 src/
 ├── main.tsx      入口
 ├── App.tsx       路由
-├── api/          后端接口调用
-├── components/   页面组件
-└── types.ts      与后端约定数据类型
+└── index.css     全局样式
 ```
