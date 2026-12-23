@@ -160,3 +160,20 @@
 .md-bubble img {
   max-width: 100%;
 }
+
+/* 联网搜索回答中的引用角标 */
+.md-cite {
+  margin-left: 1px;
+  font-size: 0.72em;
+  line-height: 0;
+  vertical-align: super;
+}
+
+.md-cite-link {
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.md-cite-link:hover {
+  text-decoration: underline;
+}

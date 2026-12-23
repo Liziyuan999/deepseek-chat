@@ -191,7 +191,7 @@ done | error    固定最后一个
 | event | data 字段 | 说明 |
 | --- | --- | --- |
 | `meta` | `conversation_id`、`user_message`、`model`、`deep_thinking`、`web_search` | 流开始。前端收到后显示用户气泡；`conversation_id` 是本轮流式请求所属的会话 |
-| `tool` | `step`、`status`、`action`、`sources?`、`page?`、`error?` | 一次联网搜索动作。`status` 为 `started` 或 `completed`；`action.type` 为 `search`、`open_page`、`find_in_page` |
+| `tool` | `step`、`status`、`action`、`sources?`、`page?`、`error?` | 一次联网搜索动作。`status` 为 `started` 或 `completed`；`action.type` 为 `search`、`open_page`、`find_in_page`、`read_link` |
 | `reasoning_delta` | `delta` | 思考内容增量 |
 | `content_delta` | `delta` | 正文增量 |
 | `done` | `message` | 完整的助手消息（已入库），字段见 `/messages` 接口；另含 `title`（本轮结束后会话的最新标题） |
