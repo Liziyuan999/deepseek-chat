@@ -1,0 +1,74 @@
+.thinking {
+  width: 100%;
+  background: #fafbff;
+  border: 1px solid #dfe3f5;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.thinking-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  color: #4b5563;
+  background: transparent;
+  border: none;
+  font-size: 13px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.thinking-head:hover {
+  background: #f1f4ff;
+}
+
+.thinking-icon {
+  color: var(--primary);
+  font-size: 13px;
+}
+
+.thinking-label {
+  font-weight: 500;
+}
+
+.thinking-live {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary);
+  animation: thinking-pulse 1s ease-in-out infinite;
+}
+
+.thinking-chevron {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.thinking-content {
+  max-height: 320px;
+  padding: 10px 14px 12px;
+  overflow-y: auto;
+  color: #5b6470;
+  border-top: 1px solid #e7eaf7;
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@keyframes thinking-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

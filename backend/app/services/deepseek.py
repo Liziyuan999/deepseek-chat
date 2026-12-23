@@ -56,12 +56,19 @@ async def stream_completion(
     model: str,
     messages: list[dict[str, str]],
     timeout: float,
+    deep_thinking: bool = True,
 ) -> AsyncIterator[StreamDelta]:
     """请求 DeepSeek 流式补全，逐个产出思考与正文增量。"""
     if not api_key:
         raise UpstreamError("未配置 DeepSeek API Key")
 
-    payload = {"model": model, "messages": messages, "stream": True}
+    payload = {
+        "model": model,
+        "messages": messages,
+        "stream": True,
+        # DeepSeek 的深度思考开关：enabled 时返回 reasoning_content，disabled 时直接输出正文
+        "thinking": {"type": "enabled" if deep_thinking else "disabled"},
+    }
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     httpx_timeout = httpx.Timeout(timeout, connect=10.0)
 

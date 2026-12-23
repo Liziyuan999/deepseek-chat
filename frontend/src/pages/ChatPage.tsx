@@ -5,6 +5,7 @@ import { streamChat } from '../api/stream'
 import { ConfirmDialog, Toast } from '../components/ConfirmDialog'
 import { Markdown } from '../components/Markdown'
 import { Sidebar } from '../components/Sidebar'
+import { ThinkingBlock } from '../components/ThinkingBlock'
 import { useAuth } from '../auth'
 import type { Conversation, Message } from '../types'
 import './ChatPage.css'
@@ -26,6 +27,7 @@ export function ChatPage() {
   const [loadingMessages, setLoadingMessages] = useState(false)
   const [streaming, setStreaming] = useState(false)
   const [input, setInput] = useState('')
+  const [deepThinking, setDeepThinking] = useState(true)
   const [pendingDelete, setPendingDelete] = useState<Conversation | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
@@ -221,7 +223,7 @@ export function ChatPage() {
           conversation_id: activeId,
           content,
           model: 'deepseek-flash',
-          deep_thinking: true,
+          deep_thinking: deepThinking,
           web_search: false,
         },
         controller.signal,
@@ -375,32 +377,64 @@ export function ChatPage() {
               <p className="chat-hint">这个会话还没有消息</p>
             )}
             {!loadingMessages &&
-              messages.map((message, index) => (
-                <article
-                  key={message.id ?? `pending-${index}`}
-                  className={`chat-row chat-row-${message.role}`}
-                >
-                  {message.role === 'user' ? (
-                    <div className="chat-bubble chat-bubble-user">
-                      <span className="sr-only">你：</span>
-                      <p className="chat-text">{message.content}</p>
+              messages.map((message, index) => {
+                const liveAssistant = streaming && index === lastIndex && message.role === 'assistant'
+                if (message.role === 'user') {
+                  return (
+                    <article key={message.id ?? `pending-${index}`} className="chat-row chat-row-user">
+                      <div className="chat-bubble chat-bubble-user">
+                        <span className="sr-only">你：</span>
+                        <p className="chat-text">{message.content}</p>
+                      </div>
+                    </article>
+                  )
+                }
+                const reasoning = message.reasoning_content ?? ''
+                const hasReasoning = reasoning.length > 0
+                const hasContent = message.content.length > 0
+                // 正文开始输出后，思考区块重新挂载为默认折叠
+                return (
+                  <article key={message.id ?? `pending-${index}`} className="chat-row chat-row-assistant">
+                    <div className="chat-assistant-col">
+                      {hasReasoning && (
+                        <ThinkingBlock
+                          key={hasContent ? 'settled' : 'live'}
+                          reasoning={reasoning}
+                          live={liveAssistant && !hasContent}
+                          defaultOpen={liveAssistant && !hasContent}
+                        />
+                      )}
+                      {(hasContent || (!hasReasoning && liveAssistant)) && (
+                        <div className="chat-bubble chat-bubble-assistant md-bubble">
+                          <span className="sr-only">DeepSeek：</span>
+                          {hasContent ? (
+                            <Markdown content={message.content} />
+                          ) : (
+                            <p className="chat-thinking">正在思考…</p>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <div className="chat-bubble chat-bubble-assistant md-bubble">
-                      <span className="sr-only">DeepSeek：</span>
-                      {message.content ? (
-                        <Markdown content={message.content} />
-                      ) : index === lastIndex && streaming ? (
-                        <p className="chat-thinking">正在思考…</p>
-                      ) : null}
-                    </div>
-                  )}
-                </article>
-              ))}
+                  </article>
+                )
+              })}
           </section>
         )}
 
         <div className="chat-composer-wrap">
+          <div className="chat-toolbar">
+            <button
+              type="button"
+              className={`chat-toggle${deepThinking ? ' chat-toggle-active' : ''}`}
+              aria-pressed={deepThinking}
+              disabled={streaming}
+              title="开启后模型会先思考再回答"
+              onClick={() => setDeepThinking((value) => !value)}
+            >
+              <span aria-hidden="true">✦</span>
+              深度思考
+            </button>
+          </div>
           <form className="chat-composer" onSubmit={handleSubmit}>
             <textarea
               ref={textareaRef}
