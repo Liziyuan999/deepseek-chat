@@ -1,0 +1,29 @@
+:root {
+  --bg: #ffffff;
+  --text: #1f2329;
+  --muted: #8a9099;
+  --border: #e5e7eb;
+  --primary: #4d6bfe;
+
+  font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  min-width: 320px;
+}
