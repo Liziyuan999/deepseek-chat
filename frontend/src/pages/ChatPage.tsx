@@ -1,17 +1,20 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { ApiError, conversationsApi } from '../api/client'
+import { streamChat } from '../api/stream'
 import { ConfirmDialog, Toast } from '../components/ConfirmDialog'
+import { Markdown } from '../components/Markdown'
 import { Sidebar } from '../components/Sidebar'
 import { useAuth } from '../auth'
 import type { Conversation, Message } from '../types'
 import './ChatPage.css'
 
 const UNTITLED = '新会话'
+const MAX_INPUT = 8000
 
 /**
- * 聊天页：左侧是会话列表，右侧是当前会话。
- * 本页面负责会话的加载与管理，并展示所选会话的历史消息；消息的收发在后续分支中加入。
+ * 聊天页：左侧是会话列表，右侧是当前会话的消息与输入框。
+ * 消息通过 SSE 流式接收，边收边渲染。
  */
 export function ChatPage() {
   const { user, logout } = useAuth()
@@ -19,21 +22,41 @@ export function ChatPage() {
 
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [activeId, setActiveId] = useState<number | null>(null)
+  const [messages, setMessages] = useState<Message[]>([])
+  const [loadingMessages, setLoadingMessages] = useState(false)
+  const [streaming, setStreaming] = useState(false)
+  const [input, setInput] = useState('')
   const [pendingDelete, setPendingDelete] = useState<Conversation | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
 
-  const dismissError = useCallback(() => setError(''), [])
+  const abortRef = useRef<AbortController | null>(null)
+  const sendingRef = useRef(false)
+  // 每次切换会话时递增，用来丢弃过期的历史消息请求
+  const loadSeqRef = useRef(0)
+  const messagesRef = useRef<HTMLElement | null>(null)
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  // 用户是否停留在消息区底部；向上滚动后暂停自动滚动，回到底部后恢复
+  const atBottomRef = useRef(true)
 
+  const dismissError = useCallback(() => setError(''), [])
   const reportError = useCallback((err: unknown, fallback: string) => {
     setError(err instanceof ApiError ? err.message : fallback)
   }, [])
 
+  const fetchConversations = useCallback(() => conversationsApi.list(), [])
+  const refreshConversations = useCallback(async () => {
+    try {
+      setConversations(await fetchConversations())
+    } catch (err) {
+      reportError(err, '加载会话列表失败')
+    }
+  }, [fetchConversations, reportError])
+
   // 进入页面时加载会话列表
   useEffect(() => {
     let cancelled = false
-    conversationsApi
-      .list()
+    fetchConversations()
       .then((list) => {
         if (!cancelled) setConversations(list)
       })
@@ -43,10 +66,65 @@ export function ChatPage() {
     return () => {
       cancelled = true
     }
-  }, [reportError])
+  }, [fetchConversations, reportError])
+
+  // 离开页面时中断正在进行的请求
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort()
+    }
+  }, [])
+
+  // 有新内容时自动滚到底部（仅当用户本来就在底部）
+  useEffect(() => {
+    const el = messagesRef.current
+    if (el && atBottomRef.current) el.scrollTop = el.scrollHeight
+  }, [messages, streaming])
+
+  // 输入框随内容自动增高
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`
+  }, [input])
+
+  function handleMessagesScroll() {
+    const el = messagesRef.current
+    if (!el) return
+    atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+  }
+
+  function openConversation(conversation: Conversation) {
+    if (sendingRef.current) return
+    const seq = ++loadSeqRef.current
+    setActiveId(conversation.id)
+    setMessages([])
+    setInput('')
+    setLoadingMessages(true)
+    atBottomRef.current = true
+    conversationsApi
+      .messages(conversation.id)
+      .then((list) => {
+        if (loadSeqRef.current === seq) setMessages(list)
+      })
+      .catch((err: unknown) => {
+        if (loadSeqRef.current === seq) reportError(err, '加载历史消息失败')
+      })
+      .finally(() => {
+        if (loadSeqRef.current === seq) setLoadingMessages(false)
+      })
+  }
 
   function startNewConversation() {
+    if (sendingRef.current) return
+    loadSeqRef.current++
     setActiveId(null)
+    setMessages([])
+    setLoadingMessages(false)
+    setInput('')
+    atBottomRef.current = true
+    textareaRef.current?.focus()
   }
 
   async function handleRename(id: number, title: string) {
@@ -60,13 +138,20 @@ export function ChatPage() {
 
   async function handleDelete() {
     const target = pendingDelete
-    if (!target) return
+    if (!target || sendingRef.current) return
     setDeleting(true)
     try {
       await conversationsApi.remove(target.id)
       setConversations((list) => list.filter((item) => item.id !== target.id))
       // 删除的是当前打开的会话时，右侧回到新会话状态
-      if (activeId === target.id) setActiveId(null)
+      if (activeId === target.id) {
+        loadSeqRef.current++
+        setActiveId(null)
+        setMessages([])
+        setLoadingMessages(false)
+        setInput('')
+        textareaRef.current?.focus()
+      }
       setPendingDelete(null)
     } catch (err) {
       reportError(err, '删除失败')
@@ -76,12 +161,181 @@ export function ChatPage() {
     }
   }
 
+  function patchLastAssistant(updater: (message: Message) => Message) {
+    setMessages((prev) => {
+      const next = [...prev]
+      for (let index = next.length - 1; index >= 0; index--) {
+        const item = next[index]
+        if (item && item.role === 'assistant') {
+          next[index] = updater(item)
+          break
+        }
+      }
+      return next
+    })
+  }
+
+  /** 移除还没有收到内容的助手占位气泡。 */
+  function removeEmptyAssistant() {
+    setMessages((prev) => {
+      const last = prev[prev.length - 1]
+      if (last && last.role === 'assistant' && last.id === null && !last.content && !last.reasoning_content) {
+        return prev.slice(0, -1)
+      }
+      return prev
+    })
+  }
+
+  /** 移除尚未得到服务端确认的乐观消息。 */
+  function removeOptimistic() {
+    setMessages((prev) => prev.filter((item) => item.id !== null))
+  }
+
+  async function handleSend() {
+    const content = input.trim()
+    if (!content || sendingRef.current) return
+
+    const controller = new AbortController()
+    abortRef.current = controller
+    sendingRef.current = true
+    setStreaming(true)
+    setInput('')
+    setError('')
+    loadSeqRef.current++
+    setLoadingMessages(false)
+    atBottomRef.current = true
+
+    const wasNewConversation = activeId === null
+    let conversationId = activeId
+    const optimisticUser: Message = { id: null, role: 'user', content }
+    const placeholder: Message = { id: null, role: 'assistant', content: '', reasoning_content: '' }
+    setMessages((prev) => [...prev, optimisticUser, placeholder])
+    textareaRef.current?.focus()
+
+    let gotMeta = false
+    let terminal = false
+
+    try {
+      for await (const event of streamChat(
+        {
+          conversation_id: activeId,
+          content,
+          model: 'deepseek-flash',
+          deep_thinking: true,
+          web_search: false,
+        },
+        controller.signal,
+      )) {
+        switch (event.type) {
+          case 'meta': {
+            gotMeta = true
+            conversationId = event.conversation_id
+            if (wasNewConversation) {
+              setActiveId(event.conversation_id)
+              const now = event.user_message.created_at ?? new Date().toISOString()
+              setConversations((prev) => [
+                { id: event.conversation_id, title: '', created_at: now, updated_at: now },
+                ...prev.filter((item) => item.id !== event.conversation_id),
+              ])
+            }
+            setMessages((prev) =>
+              prev.map((item) =>
+                item.role === 'user' && item.id === null ? event.user_message : item,
+              ),
+            )
+            break
+          }
+          case 'reasoning_delta': {
+            patchLastAssistant((message) => ({
+              ...message,
+              reasoning_content: (message.reasoning_content ?? '') + event.delta,
+            }))
+            break
+          }
+          case 'content_delta': {
+            patchLastAssistant((message) => ({ ...message, content: message.content + event.delta }))
+            break
+          }
+          case 'tool':
+            // 联网搜索的步骤展示在后续分支中加入
+            break
+          case 'done': {
+            terminal = true
+            setMessages((prev) => {
+              const next = [...prev]
+              for (let index = next.length - 1; index >= 0; index--) {
+                const item = next[index]
+                if (item && item.role === 'assistant' && item.id === null) {
+                  next[index] = event.message
+                  break
+                }
+              }
+              return next
+            })
+            if (conversationId !== null) {
+              const targetId = conversationId
+              setConversations((prev) =>
+                prev.map((item) => (item.id === targetId ? { ...item, title: event.title || item.title } : item)),
+              )
+            }
+            break
+          }
+          case 'error': {
+            terminal = true
+            setError(event.message)
+            removeEmptyAssistant()
+            break
+          }
+        }
+      }
+
+      if (!terminal && !controller.signal.aborted) {
+        setError('连接意外中断，请重试')
+        removeEmptyAssistant()
+      }
+    } catch (err) {
+      if (controller.signal.aborted) {
+        // 用户点击了「停止」：保留已经生成的内容
+        if (!gotMeta) removeOptimistic()
+      } else {
+        reportError(err, '发送消息失败，请稍后重试')
+        if (!gotMeta) removeOptimistic()
+        else removeEmptyAssistant()
+      }
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null
+      sendingRef.current = false
+      setStreaming(false)
+      if (gotMeta) void refreshConversations()
+    }
+  }
+
+  function handleStop() {
+    abortRef.current?.abort()
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault()
+      void handleSend()
+    }
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    void handleSend()
+  }
+
   function handleLogout() {
+    abortRef.current?.abort()
     logout()
     navigate('/login', { replace: true })
   }
 
   const activeConversation = conversations.find((item) => item.id === activeId) ?? null
+  const showWelcome = activeId === null && messages.length === 0 && !loadingMessages
+  const lastIndex = messages.length - 1
+  const canSend = input.trim().length > 0 && !streaming
 
   return (
     <div className="chat-shell">
@@ -89,7 +343,8 @@ export function ChatPage() {
         conversations={conversations}
         activeId={activeId}
         username={user?.username ?? ''}
-        onSelect={(conversation) => setActiveId(conversation.id)}
+        busy={streaming}
+        onSelect={openConversation}
         onNew={startNewConversation}
         onRename={handleRename}
         onDelete={(conversation) => setPendingDelete(conversation)}
@@ -103,15 +358,73 @@ export function ChatPage() {
           </button>
         </header>
 
-        {activeId === null ? (
+        {showWelcome ? (
           <section className="chat-welcome">
             <h1>开始新对话</h1>
-            <p>消息与对话功能开发中。</p>
+            <p>输入你的问题，和 DeepSeek 开始聊天。</p>
           </section>
         ) : (
-          // 用 key 让每个会话拥有独立的加载状态，切换会话时自动重新挂载
-          <ConversationMessages key={activeId} conversationId={activeId} onError={reportError} />
+          <section
+            className="chat-messages"
+            aria-label="对话消息"
+            ref={messagesRef}
+            onScroll={handleMessagesScroll}
+          >
+            {loadingMessages && <p className="chat-hint">加载消息中…</p>}
+            {!loadingMessages && messages.length === 0 && (
+              <p className="chat-hint">这个会话还没有消息</p>
+            )}
+            {!loadingMessages &&
+              messages.map((message, index) => (
+                <article
+                  key={message.id ?? `pending-${index}`}
+                  className={`chat-row chat-row-${message.role}`}
+                >
+                  {message.role === 'user' ? (
+                    <div className="chat-bubble chat-bubble-user">
+                      <span className="sr-only">你：</span>
+                      <p className="chat-text">{message.content}</p>
+                    </div>
+                  ) : (
+                    <div className="chat-bubble chat-bubble-assistant md-bubble">
+                      <span className="sr-only">DeepSeek：</span>
+                      {message.content ? (
+                        <Markdown content={message.content} />
+                      ) : index === lastIndex && streaming ? (
+                        <p className="chat-thinking">正在思考…</p>
+                      ) : null}
+                    </div>
+                  )}
+                </article>
+              ))}
+          </section>
         )}
+
+        <div className="chat-composer-wrap">
+          <form className="chat-composer" onSubmit={handleSubmit}>
+            <textarea
+              ref={textareaRef}
+              className="chat-input"
+              value={input}
+              rows={1}
+              maxLength={MAX_INPUT}
+              placeholder="给 DeepSeek 发送消息"
+              aria-label="消息输入框"
+              onChange={(event) => setInput(event.target.value)}
+              onKeyDown={handleKeyDown}
+            />
+            {streaming ? (
+              <button type="button" className="chat-send chat-stop" onClick={handleStop}>
+                停止
+              </button>
+            ) : (
+              <button type="submit" className="chat-send" disabled={!canSend}>
+                发送
+              </button>
+            )}
+          </form>
+          <p className="chat-composer-hint">Enter 发送，Shift + Enter 换行</p>
+        </div>
       </main>
 
       {pendingDelete && (
@@ -126,54 +439,5 @@ export function ChatPage() {
 
       {error && <Toast onClose={dismissError}>{error}</Toast>}
     </div>
-  )
-}
-
-interface ConversationMessagesProps {
-  conversationId: number
-  onError: (err: unknown, fallback: string) => void
-}
-
-/** 加载并展示一个会话的历史消息。 */
-function ConversationMessages({ conversationId, onError }: ConversationMessagesProps) {
-  const [state, setState] = useState<{ loading: boolean; messages: Message[] }>({
-    loading: true,
-    messages: [],
-  })
-
-  useEffect(() => {
-    let cancelled = false
-    conversationsApi
-      .messages(conversationId)
-      .then((messages) => {
-        if (!cancelled) setState({ loading: false, messages })
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return
-        setState({ loading: false, messages: [] })
-        onError(err, '加载历史消息失败')
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [conversationId, onError])
-
-  return (
-    <section className="chat-messages" aria-label="历史消息">
-      {state.loading && <p className="chat-hint">加载消息中…</p>}
-      {!state.loading && state.messages.length === 0 && <p className="chat-hint">这个会话还没有消息</p>}
-      {!state.loading &&
-        state.messages.map((message, index) => (
-          <article
-            key={message.id ?? `${message.role}-${index}`}
-            className={`chat-row chat-row-${message.role}`}
-          >
-            <div className={`chat-bubble chat-bubble-${message.role}`}>
-              <span className="sr-only">{message.role === 'user' ? '你' : 'DeepSeek'}：</span>
-              <p className="chat-text">{message.content}</p>
-            </div>
-          </article>
-        ))}
-    </section>
   )
 }

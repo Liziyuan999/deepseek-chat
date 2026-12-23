@@ -39,9 +39,16 @@
   transition: border-color 0.15s, background 0.15s;
 }
 
-.sidebar-new:hover {
+.sidebar-new:hover:not(:disabled) {
   border-color: var(--primary);
   background: #f0f3ff;
+}
+
+.sidebar-new:disabled,
+.sidebar-select:disabled,
+.sidebar-icon:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .sidebar-list {
@@ -66,7 +73,7 @@
   border-radius: 8px;
 }
 
-.sidebar-item:hover,
+.sidebar-item:hover:not(:has(.sidebar-select:disabled)),
 .sidebar-item-active {
   background: #eceef2;
 }

@@ -73,8 +73,9 @@
 
 .chat-messages {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 24px 20px;
+  padding: 24px 20px 12px;
 }
 
 .chat-hint {
@@ -113,6 +114,7 @@
 }
 
 .chat-bubble-assistant {
+  max-width: min(760px, 88%);
   background: #f4f5f7;
   border-bottom-left-radius: 4px;
 }
@@ -120,6 +122,112 @@
 .chat-text {
   margin: 0;
   white-space: pre-wrap;
+}
+
+.chat-thinking {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.chat-composer-wrap {
+  padding: 10px 20px 14px;
+}
+
+.chat-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 8px 8px 8px 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 4px 16px rgba(31, 35, 41, 0.06);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.chat-composer:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(77, 107, 254, 0.12);
+}
+
+.chat-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  max-height: 160px;
+  padding: 6px 0;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  outline: none;
+  resize: none;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.chat-input::placeholder {
+  color: var(--muted);
+}
+
+.chat-send {
+  flex-shrink: 0;
+  height: 36px;
+  padding: 0 18px;
+  color: #fff;
+  background: var(--primary);
+  border: none;
+  border-radius: 10px;
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s, opacity 0.15s;
+}
+
+.chat-send:hover:not(:disabled) {
+  background: #3f5cf0;
+}
+
+.chat-send:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chat-stop {
+  background: #1f2329;
+}
+
+.chat-stop:hover:not(:disabled) {
+  background: #33373d;
+}
+
+.chat-composer-hint {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .chat-messages {
+    padding: 16px 12px 8px;
+  }
+
+  .chat-composer-wrap {
+    padding: 8px 12px 10px;
+  }
+
+  .chat-bubble {
+    max-width: 92%;
+  }
+
+  .chat-composer-hint {
+    display: none;
+  }
 }
 
 .sr-only {
