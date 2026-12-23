@@ -68,3 +68,4 @@
 | 2026-12-23 | 4 深度思考：深度思考开关、思考过程流式展示、可折叠思考区块 | `feature/deep-thinking` | 已完成 |
 | 2026-12-23 | 5 联网搜索：联网搜索开关、搜索步骤与来源卡片、回答引用角标、工具调用记录回传 | `feature/web-search` | 已完成 |
 | 2026-12-23 | 6 模型切换：Flash 与 V4 Pro 选择器、请求携带模型参数、消息下方标注模型 | `feature/model-switch` | 已完成 |
+| 2026-12-23 | 7 容器化部署：前后端 Dockerfile、Nginx 配置与反向代理、Docker Compose 三容器编排 | `feature/docker-deploy` | 已完成（本机未安装 Docker，仅完成文件与静态校验，需在有 Docker 的环境执行 `docker compose up -d --build` 验证） |
