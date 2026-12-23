@@ -36,8 +36,9 @@ class Conversation(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now()
     )
+    # 最后活跃时间：只在会话产生新消息时更新，重命名等操作不改变排序
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+        DateTime, nullable=False, server_default=func.now()
     )
 
     user: Mapped["User"] = relationship(back_populates="conversations")
