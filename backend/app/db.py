@@ -30,6 +30,11 @@ engine = make_engine()
 SessionLocal = make_session_factory(engine)
 
 
+def get_session_factory() -> async_sessionmaker[AsyncSession]:
+    """FastAPI 依赖：供流式响应等无法依赖请求会话的场景创建独立的数据库会话。"""
+    return SessionLocal
+
+
 async def get_db() -> AsyncIterator[AsyncSession]:
     """FastAPI 依赖：为每个请求提供一个数据库会话，请求结束后关闭。"""
     async with SessionLocal() as session:

@@ -7,6 +7,8 @@ interface SidebarProps {
   /** 当前打开的会话；null 表示处于“新会话”状态。 */
   activeId: number | null
   username: string
+  /** 生成回答期间锁定会话切换，避免丢失正在输出的内容。 */
+  busy?: boolean
   onSelect: (conversation: Conversation) => void
   onNew: () => void
   onRename: (id: number, title: string) => Promise<void>
@@ -19,6 +21,7 @@ export function Sidebar({
   conversations,
   activeId,
   username,
+  busy = false,
   onSelect,
   onNew,
   onRename,
@@ -39,7 +42,7 @@ export function Sidebar({
           </svg>
           <span>DeepSeek</span>
         </div>
-        <button type="button" className="sidebar-new" onClick={onNew}>
+        <button type="button" className="sidebar-new" disabled={busy} onClick={onNew}>
           ＋ 新会话
         </button>
       </div>
@@ -51,6 +54,7 @@ export function Sidebar({
             key={conversation.id}
             conversation={conversation}
             active={conversation.id === activeId}
+            busy={busy}
             editing={conversation.id === editingId}
             onStartEdit={() => setEditingId(conversation.id)}
             onEndEdit={() => setEditingId(null)}
@@ -73,6 +77,7 @@ export function Sidebar({
 interface ConversationItemProps {
   conversation: Conversation
   active: boolean
+  busy: boolean
   editing: boolean
   onStartEdit: () => void
   onEndEdit: () => void
@@ -84,6 +89,7 @@ interface ConversationItemProps {
 function ConversationItem({
   conversation,
   active,
+  busy,
   editing,
   onStartEdit,
   onEndEdit,
@@ -111,7 +117,7 @@ function ConversationItem({
 
   return (
     <div className={`sidebar-item${active ? ' sidebar-item-active' : ''}`}>
-      <button type="button" className="sidebar-select" onClick={onSelect} title={title}>
+      <button type="button" className="sidebar-select" disabled={busy} onClick={onSelect} title={title}>
         {title}
       </button>
       <div className="sidebar-item-actions">
@@ -120,6 +126,7 @@ function ConversationItem({
           className="sidebar-icon"
           aria-label={`重命名会话：${title}`}
           title="重命名"
+          disabled={busy}
           onClick={onStartEdit}
         >
           ✎
@@ -129,6 +136,7 @@ function ConversationItem({
           className="sidebar-icon sidebar-icon-danger"
           aria-label={`删除会话：${title}`}
           title="删除"
+          disabled={busy}
           onClick={onDelete}
         >
           🗑
