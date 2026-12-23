@@ -9,7 +9,8 @@ import { ThinkingBlock } from '../components/ThinkingBlock'
 import { ToolSteps } from '../components/ToolSteps'
 import { mergeToolEvent, toolsFromHistory } from '../toolSteps'
 import { useAuth } from '../auth'
-import type { Conversation, Message, ToolEvent } from '../types'
+import { DEFAULT_MODEL, MODEL_OPTIONS, modelLabel } from '../models'
+import type { Conversation, Message, ModelId, ToolEvent } from '../types'
 import './ChatPage.css'
 
 const UNTITLED = '新会话'
@@ -34,6 +35,7 @@ export function ChatPage() {
   const [input, setInput] = useState('')
   const [deepThinking, setDeepThinking] = useState(true)
   const [webSearch, setWebSearch] = useState(false)
+  const [model, setModel] = useState<ModelId>(DEFAULT_MODEL)
   const [pendingDelete, setPendingDelete] = useState<Conversation | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
@@ -218,7 +220,14 @@ export function ChatPage() {
     const wasNewConversation = activeId === null
     let conversationId = activeId
     const optimisticUser: Message = { id: null, role: 'user', content }
-    const placeholder: UiMessage = { id: null, role: 'assistant', content: '', reasoning_content: '', tools: [] }
+    const placeholder: UiMessage = {
+      id: null,
+      role: 'assistant',
+      content: '',
+      reasoning_content: '',
+      model,
+      tools: [],
+    }
     setMessages((prev) => [...prev, optimisticUser, placeholder])
     textareaRef.current?.focus()
 
@@ -230,7 +239,7 @@ export function ChatPage() {
         {
           conversation_id: activeId,
           content,
-          model: 'deepseek-flash',
+          model,
           deep_thinking: deepThinking,
           web_search: webSearch,
         },
@@ -429,6 +438,9 @@ export function ChatPage() {
                           )}
                         </div>
                       )}
+                      {message.model && (
+                        <p className="chat-model-tag">由 {modelLabel(message.model)} 生成</p>
+                      )}
                     </div>
                   </article>
                 )
@@ -460,6 +472,24 @@ export function ChatPage() {
               <span aria-hidden="true">🌐</span>
               联网搜索
             </button>
+            <span className="chat-toolbar-spacer" />
+            <label className="chat-model" htmlFor="chat-model-select">
+              <span className="sr-only">选择模型</span>
+              <select
+                id="chat-model-select"
+                className="chat-model-select"
+                aria-label="选择模型"
+                value={model}
+                disabled={streaming}
+                onChange={(event) => setModel(event.target.value as ModelId)}
+              >
+                {MODEL_OPTIONS.map((option) => (
+                  <option key={option.id} value={option.id} title={option.description}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
           <form className="chat-composer" onSubmit={handleSubmit}>
             <textarea
