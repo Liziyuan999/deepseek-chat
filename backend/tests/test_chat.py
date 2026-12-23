@@ -145,6 +145,10 @@ async def test_existing_conversation_sends_history_upstream(app_client, chat_ups
     assert events[-1][1]["title"] == "模拟生成的标题"
     assert len(chat_upstream.state.title_requests) == 1
 
+    # 模型切换：每次请求把所选模型传给上游
+    assert chat_upstream.state.stream_requests[0]["model"] == "deepseek-flash"
+    assert chat_upstream.state.stream_requests[1]["model"] == "deepseek-v4-pro"
+
     upstream_messages = chat_upstream.state.stream_requests[1]["messages"]
     assert [(m["role"], m["content"]) for m in upstream_messages] == [
         ("user", "第一问"),
@@ -431,6 +435,10 @@ async def test_server_tool_calls_are_passed_back_in_history(app_client, chat_ups
         json={"conversation_id": conversation_id, "content": "第二问", "web_search": True},
         headers=headers,
     )
+    # 模型切换：每次请求把所选模型传给上游
+    assert chat_upstream.state.stream_requests[0]["model"] == "deepseek-flash"
+    assert chat_upstream.state.stream_requests[1]["model"] == "deepseek-v4-pro"
+
     upstream_messages = chat_upstream.state.stream_requests[1]["messages"]
     assert [(m["role"], m["content"]) for m in upstream_messages] == [
         ("user", "第一问"),
@@ -452,3 +460,12 @@ def test_normalize_annotations_accepts_flat_and_nested():
         {"url": "https://a.com", "title": "A", "start_index": 0, "end_index": 2},
         {"url": "https://b.com", "title": "https://b.com", "start_index": 3, "end_index": 4},
     ]
+
+
+@pytest.mark.asyncio
+async def test_unknown_model_is_rejected(app_client, chat_upstream: MockDeepSeekServer):
+    client = app_client.client
+    headers = await _register_and_login(client)
+    resp = await client.post(CHAT, json={"content": "你好", "model": "unknown-model"}, headers=headers)
+    assert resp.status_code == 422
+    assert chat_upstream.state.stream_requests == []
