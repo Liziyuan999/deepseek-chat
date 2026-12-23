@@ -13,7 +13,14 @@ from app.schemas import ChatRequest
 from app.security import hash_password
 from app.services import deepseek
 from app.services.deepseek import StreamDelta, UpstreamError
-from tests.mock_deepseek import MockDeepSeekServer, content_chunks, reasoning_chunks
+from tests.mock_deepseek import (
+    SEARCH_ANSWER,
+    SEARCH_TOOL_CALLS,
+    MockDeepSeekServer,
+    content_chunks,
+    reasoning_chunks,
+    search_chunks,
+)
 
 CHAT = "/api/chat/stream"
 CONVERSATIONS = "/api/conversations"
@@ -332,3 +339,116 @@ async def test_client_disconnect_stops_upstream_and_saves_partial(app_client, ch
     assert messages[1].content == "第一段"
     assert messages[1].finish_reason == "stopped"
     assert conversation.title == ""
+
+
+@pytest.mark.asyncio
+async def test_web_search_streams_tool_events_and_saves_citations(
+    app_client, chat_upstream: MockDeepSeekServer
+):
+    client = app_client.client
+    headers = await _register_and_login(client)
+    chat_upstream.state.chunks = search_chunks()
+
+    resp = await client.post(
+        CHAT,
+        json={"content": "2026 年诺贝尔物理学奖得主是谁？", "web_search": True},
+        headers=headers,
+    )
+    events = parse_sse(resp.text)
+    names = [name for name, _ in events]
+    assert names == [
+        "meta",
+        "reasoning_delta",
+        "tool",
+        "tool",
+        "content_delta",
+        "done",
+    ]
+    assert events[0][1]["web_search"] is True
+
+    # 开启联网搜索时向上游声明联网工具
+    request = chat_upstream.state.stream_requests[0]
+    assert request["tools"] == [{"type": "deepseek_web_search"}, {"type": "deepseek_read_url"}]
+
+    # 搜索开始：带完整 action
+    started = events[2][1]
+    assert started == {
+        "step": 0,
+        "status": "started",
+        "action": {"type": "search", "queries": ["2026 诺贝尔物理学奖"]},
+    }
+    # 搜索完成：上游未重复 action 时沿用开始事件里的 action，并附带来源
+    completed = events[3][1]
+    assert completed["status"] == "completed"
+    assert completed["action"] == started["action"]
+    assert completed["sources"][0]["url"] == "https://example.com/news"
+    assert completed["sources"][0]["site_name"] == "Example News"
+
+    done = events[-1][1]
+    message = done["message"]
+    assert message["content"] == SEARCH_ANSWER
+    assert message["tool_calls"] == SEARCH_TOOL_CALLS
+    assert message["annotations"] == [
+        {
+            "url": "https://example.com/news",
+            "title": "2026 年诺贝尔物理学奖揭晓",
+            "start_index": 0,
+            "end_index": 13,
+        }
+    ]
+
+    conversation_id = events[0][1]["conversation_id"]
+    history = (await client.get(f"{CONVERSATIONS}/{conversation_id}/messages", headers=headers)).json()
+    assert history[1]["tool_calls"] == SEARCH_TOOL_CALLS
+    assert history[1]["annotations"] == message["annotations"]
+
+
+@pytest.mark.asyncio
+async def test_web_search_disabled_does_not_declare_tools(app_client, chat_upstream: MockDeepSeekServer):
+    client = app_client.client
+    headers = await _register_and_login(client)
+    chat_upstream.state.chunks = content_chunks("回答")
+
+    resp = await client.post(CHAT, json={"content": "问题", "web_search": False}, headers=headers)
+    events = parse_sse(resp.text)
+    assert "tool" not in [name for name, _ in events]
+    assert "tools" not in chat_upstream.state.stream_requests[0]
+    assert events[-1][1]["message"]["tool_calls"] is None
+    assert events[-1][1]["message"]["annotations"] is None
+
+
+@pytest.mark.asyncio
+async def test_server_tool_calls_are_passed_back_in_history(app_client, chat_upstream: MockDeepSeekServer):
+    client = app_client.client
+    headers = await _register_and_login(client)
+    chat_upstream.state.chunks = search_chunks()
+    first = await client.post(CHAT, json={"content": "第一问", "web_search": True}, headers=headers)
+    conversation_id = parse_sse(first.text)[0][1]["conversation_id"]
+
+    chat_upstream.state.chunks = content_chunks("第二答")
+    await client.post(
+        CHAT,
+        json={"conversation_id": conversation_id, "content": "第二问", "web_search": True},
+        headers=headers,
+    )
+    upstream_messages = chat_upstream.state.stream_requests[1]["messages"]
+    assert [(m["role"], m["content"]) for m in upstream_messages] == [
+        ("user", "第一问"),
+        ("assistant", SEARCH_ANSWER),
+        ("user", "第二问"),
+    ]
+    assert upstream_messages[1]["server_tool_calls"] == SEARCH_TOOL_CALLS
+
+
+def test_normalize_annotations_accepts_flat_and_nested():
+    assert deepseek.normalize_annotations(
+        [
+            {"type": "url_citation", "url_citation": {"url": "https://a.com", "title": "A", "start_index": 0, "end_index": 2}},
+            {"url": "https://b.com", "start_index": 3, "end_index": 4},
+            {"url": "https://c.com"},
+            "bad",
+        ]
+    ) == [
+        {"url": "https://a.com", "title": "A", "start_index": 0, "end_index": 2},
+        {"url": "https://b.com", "title": "https://b.com", "start_index": 3, "end_index": 4},
+    ]

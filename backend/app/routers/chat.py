@@ -32,15 +32,24 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def _to_upstream_messages(history: list[tuple[str, str]]) -> list[dict[str, str]]:
-    messages: list[dict[str, str]] = []
-    for role, content in history:
+def _to_upstream_messages(
+    history: list[tuple[str, str, list | None]],
+) -> list[dict]:
+    messages: list[dict] = []
+    for role, content, tool_calls in history:
         if role not in ("user", "assistant"):
             continue
-        # 思考或搜索过程中停止的消息可能没有正文，空 assistant 消息发给上游会被拒绝
-        if role == "assistant" and not content:
-            continue
-        messages.append({"role": role, "content": content})
+        if role == "assistant":
+            # 联网搜索的调用记录需原样回传，上游据此把检索到的内容带入上下文
+            if not content and not tool_calls:
+                # 思考或搜索过程中停止的消息可能没有正文，空 assistant 消息发给上游会被拒绝
+                continue
+            message: dict = {"role": role, "content": content}
+            if tool_calls:
+                message["server_tool_calls"] = tool_calls
+            messages.append(message)
+        else:
+            messages.append({"role": role, "content": content})
     return messages
 
 
@@ -52,6 +61,8 @@ async def _save_assistant_message(
     reasoning: str | None,
     model: str,
     finish_reason: str,
+    tool_calls: list | None = None,
+    annotations: list | None = None,
 ) -> dict | None:
     """保存助手消息并刷新会话活跃时间，返回序列化后的消息。"""
     async with session_factory() as session:
@@ -61,6 +72,8 @@ async def _save_assistant_message(
             content=content,
             reasoning_content=reasoning or None,
             model=model,
+            tool_calls=tool_calls or None,
+            annotations=annotations or None,
             finish_reason=finish_reason,
         )
         session.add(message)
@@ -81,6 +94,8 @@ async def _save_partial(
     content: str,
     reasoning: str | None,
     model: str,
+    tool_calls: list | None = None,
+    annotations: list | None = None,
 ) -> None:
     """出错或用户停止时，把已经生成的部分内容按 stopped 入库。"""
     try:
@@ -91,6 +106,8 @@ async def _save_partial(
             reasoning=reasoning,
             model=model,
             finish_reason="stopped",
+            tool_calls=tool_calls,
+            annotations=annotations,
         )
     except Exception as exc:  # 保存失败不影响向客户端发送 error 事件
         logger.exception("保存未完成的助手消息失败：%s", type(exc).__name__)
@@ -147,11 +164,11 @@ async def chat_stream(
     conversation_id = conversation.id
     conversation_title = conversation.title
     result = await db.execute(
-        select(Message.role, Message.content)
+        select(Message.role, Message.content, Message.tool_calls)
         .where(Message.conversation_id == conversation_id)
         .order_by(Message.id.asc())
     )
-    history = [(role, content) for role, content in result.all()]
+    history = [(role, content, tool_calls) for role, content, tool_calls in result.all()]
     upstream_messages = _to_upstream_messages(history)
 
     meta = {
@@ -170,6 +187,8 @@ async def chat_stream(
     async def event_stream() -> AsyncIterator[str]:
         content_parts: list[str] = []
         reasoning_parts: list[str] = []
+        tool_calls: list | None = None
+        annotations: list | None = None
         finish_reason: str | None = None
         saved = False
         title = conversation_title
@@ -187,7 +206,11 @@ async def chat_stream(
                     messages=upstream_messages,
                     timeout=timeout,
                     deep_thinking=payload.deep_thinking,
+                    web_search=payload.web_search,
                 ):
+                    # 联网搜索的每一步：开始 / 完成（带来源或错误）
+                    if delta.tool_event:
+                        yield _sse("tool", delta.tool_event)
                     # 关闭深度思考时不转发也不保存思考内容
                     if delta.reasoning and payload.deep_thinking:
                         reasoning_parts.append(delta.reasoning)
@@ -195,6 +218,10 @@ async def chat_stream(
                     if delta.content:
                         content_parts.append(delta.content)
                         yield _sse("content_delta", {"delta": delta.content})
+                    if delta.server_tool_calls:
+                        tool_calls = delta.server_tool_calls
+                    if delta.annotations:
+                        annotations = delta.annotations
                     if delta.finish_reason:
                         finish_reason = delta.finish_reason
             except UpstreamError as exc:
@@ -206,6 +233,8 @@ async def chat_stream(
                         content=content,
                         reasoning=reasoning,
                         model=payload.model,
+                        tool_calls=tool_calls,
+                        annotations=annotations,
                     )
                 saved = True
                 yield _sse("error", {"code": "upstream_error", "message": str(exc)})
@@ -220,6 +249,8 @@ async def chat_stream(
                         content=content,
                         reasoning=reasoning,
                         model=payload.model,
+                        tool_calls=tool_calls,
+                        annotations=annotations,
                     )
                 saved = True
                 yield _sse("error", {"code": "upstream_error", "message": "模型服务出错，请稍后重试"})
@@ -234,6 +265,8 @@ async def chat_stream(
                 reasoning=reasoning,
                 model=payload.model,
                 finish_reason=saved_finish,
+                tool_calls=tool_calls,
+                annotations=annotations,
             )
             saved = True
 
@@ -269,6 +302,8 @@ async def chat_stream(
                             content=content,
                             reasoning=reasoning,
                             model=payload.model,
+                            tool_calls=tool_calls,
+                            annotations=annotations,
                         )
 
     return StreamingResponse(

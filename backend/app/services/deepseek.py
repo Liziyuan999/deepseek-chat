@@ -4,6 +4,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
 
@@ -39,6 +40,17 @@ class StreamDelta:
     content: str | None = None
     reasoning: str | None = None
     finish_reason: str | None = None
+    # 联网搜索过程中的一次工具动作（started / completed），字段与 SSE 的 tool 事件一致
+    tool_event: dict[str, Any] | None = None
+    # 以下两项只在带 finish_reason 的最后一个分片中给出
+    server_tool_calls: list[dict[str, Any]] | None = None
+    annotations: list[dict[str, Any]] | None = None
+
+
+WEB_SEARCH_TOOLS = [
+    {"type": "deepseek_web_search"},
+    {"type": "deepseek_read_url"},
+]
 
 
 def _endpoint(base_url: str) -> str:
@@ -49,26 +61,87 @@ def _non_empty_str(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def normalize_annotations(raw: object) -> list[dict[str, Any]] | None:
+    """把上游的引用位置统一成 [{url, title, start_index, end_index}]。
+
+    上游格式为 {"type": "url_citation", "url_citation": {...}}，也兼容平铺写法。
+    """
+    if not isinstance(raw, list):
+        return None
+    result: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        body = item.get("url_citation") if isinstance(item.get("url_citation"), dict) else item
+        url = body.get("url")
+        start = body.get("start_index")
+        end = body.get("end_index")
+        if not isinstance(url, str) or not url:
+            continue
+        if not isinstance(start, int) or not isinstance(end, int):
+            continue
+        title = body.get("title")
+        result.append(
+            {
+                "url": url,
+                "title": title if isinstance(title, str) and title else url,
+                "start_index": start,
+                "end_index": end,
+            }
+        )
+    return result or None
+
+
+def _tool_event_from_call(
+    event_type: str,
+    step: object,
+    call: object,
+    previous: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """把上游的 call_started / call_completed 转成 SSE tool 事件的数据。"""
+    if not isinstance(call, dict):
+        return None
+    action = call.get("action")
+    if not isinstance(action, dict):
+        action = previous.get("action") if previous else None
+    if not isinstance(action, dict):
+        return None
+    data: dict[str, Any] = {
+        "step": step if isinstance(step, int) else 0,
+        "status": "started" if event_type == "call_started" else "completed",
+        "action": action,
+    }
+    for key in ("sources", "page", "error"):
+        if call.get(key):
+            data[key] = call[key]
+    return data
+
+
 async def stream_completion(
     *,
     api_key: str,
     base_url: str,
     model: str,
-    messages: list[dict[str, str]],
+    messages: list[dict[str, Any]],
     timeout: float,
     deep_thinking: bool = True,
+    web_search: bool = False,
 ) -> AsyncIterator[StreamDelta]:
-    """请求 DeepSeek 流式补全，逐个产出思考与正文增量。"""
+    """请求 DeepSeek 流式补全，逐个产出思考、正文与联网搜索增量。"""
     if not api_key:
         raise UpstreamError("未配置 DeepSeek API Key")
 
-    payload = {
+    payload: dict[str, Any] = {
         "model": model,
         "messages": messages,
         "stream": True,
         # DeepSeek 的深度思考开关：enabled 时返回 reasoning_content，disabled 时直接输出正文
         "thinking": {"type": "enabled" if deep_thinking else "disabled"},
     }
+    if web_search:
+        # 开启联网搜索：由服务端执行搜索与网页阅读，模型据此作答并给出引用
+        payload["tools"] = WEB_SEARCH_TOOLS
+    started_calls: dict[tuple[int, int], dict[str, Any]] = {}
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     httpx_timeout = httpx.Timeout(timeout, connect=10.0)
 
@@ -112,11 +185,48 @@ async def stream_completion(
                         content = _non_empty_str(delta.get("content"))
                         reasoning = _non_empty_str(delta.get("reasoning_content"))
                         finish_reason = _non_empty_str(choice.get("finish_reason"))
-                        if content or reasoning or finish_reason:
+
+                        # 联网搜索进度：choice 上与 delta 并列的 server_tool_event 字段
+                        tool_event: dict[str, Any] | None = None
+                        event = choice.get("server_tool_event")
+                        if isinstance(event, dict):
+                            event_type = event.get("type")
+                            call = event.get("call")
+                            step = event.get("step")
+                            if event_type in ("call_started", "call_completed") and isinstance(call, dict):
+                                step_no = step if isinstance(step, int) else 0
+                                call_no = call.get("index") if isinstance(call.get("index"), int) else 0
+                                key = (step_no, call_no)
+                                if event_type == "call_started":
+                                    tool_event = _tool_event_from_call("call_started", step, call)
+                                    if tool_event:
+                                        started_calls[key] = tool_event
+                                else:
+                                    tool_event = _tool_event_from_call(
+                                        "call_completed", step, call, started_calls.get(key)
+                                    )
+
+                        # 完整的工具调用记录与引用只在最后一个分片中给出
+                        server_tool_calls = delta.get("server_tool_calls")
+                        if not isinstance(server_tool_calls, list):
+                            server_tool_calls = None
+                        annotations = normalize_annotations(delta.get("annotations"))
+
+                        if (
+                            content
+                            or reasoning
+                            or finish_reason
+                            or tool_event
+                            or server_tool_calls
+                            or annotations
+                        ):
                             yield StreamDelta(
                                 content=content,
                                 reasoning=reasoning,
                                 finish_reason=finish_reason,
+                                tool_event=tool_event,
+                                server_tool_calls=server_tool_calls,
+                                annotations=annotations,
                             )
     except UpstreamError:
         raise

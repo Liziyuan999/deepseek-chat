@@ -32,13 +32,94 @@ def _chunk(
     content: str | None = None,
     reasoning: str | None = None,
     finish_reason: str | None = None,
+    server_tool_event: dict[str, Any] | None = None,
+    server_tool_calls: list[dict[str, Any]] | None = None,
+    annotations: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     delta: dict[str, Any] = {}
     if reasoning is not None:
         delta["reasoning_content"] = reasoning
     if content is not None:
         delta["content"] = content
-    return {"choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}]}
+    if server_tool_calls is not None:
+        delta["server_tool_calls"] = server_tool_calls
+    if annotations is not None:
+        delta["annotations"] = annotations
+    choice: dict[str, Any] = {"index": 0, "delta": delta, "finish_reason": finish_reason}
+    if server_tool_event is not None:
+        choice["server_tool_event"] = server_tool_event
+    return {"choices": [choice]}
+
+
+SEARCH_CALL = {
+    "index": 0,
+    "id": "srvtoolu_s_00_test",
+    "type": "deepseek_web_search",
+    "kind": "search",
+    "action": {"type": "search", "queries": ["2026 诺贝尔物理学奖"]},
+}
+SEARCH_SOURCES = [
+    {
+        "type": "url",
+        "url": "https://example.com/news",
+        "title": "2026 年诺贝尔物理学奖揭晓",
+        "snippet": "瑞典皇家科学院宣布……",
+        "site_name": "Example News",
+    }
+]
+SEARCH_TOOL_CALLS = [
+    {
+        "index": 0,
+        "reasoning_content": "",
+        "calls": [
+            {
+                **SEARCH_CALL,
+                "status": "completed",
+                "sources": SEARCH_SOURCES,
+                "signature": "encrypted-signature",
+            }
+        ],
+    }
+]
+SEARCH_ANNOTATIONS = [
+    {
+        "type": "url_citation",
+        "url_citation": {
+            "url": "https://example.com/news",
+            "title": "2026 年诺贝尔物理学奖揭晓",
+            "start_index": 0,
+            "end_index": 13,
+        },
+    }
+]
+SEARCH_ANSWER = "根据最新消息，奖项揭晓。"
+
+
+def search_chunks() -> list[dict[str, Any]]:
+    """构造带联网搜索的流式分片：思考 → 搜索开始 → 搜索完成 → 正文 → 最后分片带工具记录与引用。"""
+    return [
+        _chunk(reasoning="需要搜索最新信息。"),
+        _chunk(server_tool_event={"type": "step_reasoning_done", "step": 0}),
+        _chunk(server_tool_event={"type": "call_started", "step": 0, "call": SEARCH_CALL}),
+        _chunk(
+            server_tool_event={
+                "type": "call_completed",
+                "step": 0,
+                "call": {
+                    "index": 0,
+                    "id": SEARCH_CALL["id"],
+                    "status": "completed",
+                    "sources": SEARCH_SOURCES,
+                },
+            }
+        ),
+        _chunk(content=SEARCH_ANSWER),
+        _chunk(
+            finish_reason="stop",
+            server_tool_calls=SEARCH_TOOL_CALLS,
+            annotations=SEARCH_ANNOTATIONS,
+        ),
+    ]
 
 
 def content_chunks(*parts: str) -> list[dict[str, Any]]:
