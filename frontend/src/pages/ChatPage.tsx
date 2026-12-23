@@ -6,12 +6,17 @@ import { ConfirmDialog, Toast } from '../components/ConfirmDialog'
 import { Markdown } from '../components/Markdown'
 import { Sidebar } from '../components/Sidebar'
 import { ThinkingBlock } from '../components/ThinkingBlock'
+import { ToolSteps } from '../components/ToolSteps'
+import { mergeToolEvent, toolsFromHistory } from '../toolSteps'
 import { useAuth } from '../auth'
-import type { Conversation, Message } from '../types'
+import type { Conversation, Message, ToolEvent } from '../types'
 import './ChatPage.css'
 
 const UNTITLED = '新会话'
 const MAX_INPUT = 8000
+
+/** 界面使用的消息：在接口消息基础上附带本次回答的联网搜索步骤。 */
+type UiMessage = Message & { tools?: ToolEvent[] }
 
 /**
  * 聊天页：左侧是会话列表，右侧是当前会话的消息与输入框。
@@ -23,11 +28,12 @@ export function ChatPage() {
 
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [activeId, setActiveId] = useState<number | null>(null)
-  const [messages, setMessages] = useState<Message[]>([])
+  const [messages, setMessages] = useState<UiMessage[]>([])
   const [loadingMessages, setLoadingMessages] = useState(false)
   const [streaming, setStreaming] = useState(false)
   const [input, setInput] = useState('')
   const [deepThinking, setDeepThinking] = useState(true)
+  const [webSearch, setWebSearch] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<Conversation | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
@@ -108,7 +114,9 @@ export function ChatPage() {
     conversationsApi
       .messages(conversation.id)
       .then((list) => {
-        if (loadSeqRef.current === seq) setMessages(list)
+        if (loadSeqRef.current === seq) {
+          setMessages(list.map((item) => ({ ...item, tools: toolsFromHistory(item.tool_calls) })))
+        }
       })
       .catch((err: unknown) => {
         if (loadSeqRef.current === seq) reportError(err, '加载历史消息失败')
@@ -163,7 +171,7 @@ export function ChatPage() {
     }
   }
 
-  function patchLastAssistant(updater: (message: Message) => Message) {
+  function patchLastAssistant(updater: (message: UiMessage) => UiMessage) {
     setMessages((prev) => {
       const next = [...prev]
       for (let index = next.length - 1; index >= 0; index--) {
@@ -210,7 +218,7 @@ export function ChatPage() {
     const wasNewConversation = activeId === null
     let conversationId = activeId
     const optimisticUser: Message = { id: null, role: 'user', content }
-    const placeholder: Message = { id: null, role: 'assistant', content: '', reasoning_content: '' }
+    const placeholder: UiMessage = { id: null, role: 'assistant', content: '', reasoning_content: '', tools: [] }
     setMessages((prev) => [...prev, optimisticUser, placeholder])
     textareaRef.current?.focus()
 
@@ -224,7 +232,7 @@ export function ChatPage() {
           content,
           model: 'deepseek-flash',
           deep_thinking: deepThinking,
-          web_search: false,
+          web_search: webSearch,
         },
         controller.signal,
       )) {
@@ -258,9 +266,13 @@ export function ChatPage() {
             patchLastAssistant((message) => ({ ...message, content: message.content + event.delta }))
             break
           }
-          case 'tool':
-            // 联网搜索的步骤展示在后续分支中加入
+          case 'tool': {
+            patchLastAssistant((message) => ({
+              ...message,
+              tools: mergeToolEvent(message.tools ?? [], event.tool),
+            }))
             break
+          }
           case 'done': {
             terminal = true
             setMessages((prev) => {
@@ -268,7 +280,8 @@ export function ChatPage() {
               for (let index = next.length - 1; index >= 0; index--) {
                 const item = next[index]
                 if (item && item.role === 'assistant' && item.id === null) {
-                  next[index] = event.message
+                  // 保留本次回答的搜索步骤与来源卡片
+                  next[index] = { ...event.message, tools: item.tools }
                   break
                 }
               }
@@ -392,10 +405,12 @@ export function ChatPage() {
                 const reasoning = message.reasoning_content ?? ''
                 const hasReasoning = reasoning.length > 0
                 const hasContent = message.content.length > 0
+                const tools = message.tools ?? toolsFromHistory(message.tool_calls)
                 // 正文开始输出后，思考区块重新挂载为默认折叠
                 return (
                   <article key={message.id ?? `pending-${index}`} className="chat-row chat-row-assistant">
                     <div className="chat-assistant-col">
+                      <ToolSteps tools={tools} live={liveAssistant} />
                       {hasReasoning && (
                         <ThinkingBlock
                           key={hasContent ? 'settled' : 'live'}
@@ -404,11 +419,11 @@ export function ChatPage() {
                           defaultOpen={liveAssistant && !hasContent}
                         />
                       )}
-                      {(hasContent || (!hasReasoning && liveAssistant)) && (
+                      {(hasContent || (!hasReasoning && !tools.length && liveAssistant)) && (
                         <div className="chat-bubble chat-bubble-assistant md-bubble">
                           <span className="sr-only">DeepSeek：</span>
                           {hasContent ? (
-                            <Markdown content={message.content} />
+                            <Markdown content={message.content} annotations={message.annotations} />
                           ) : (
                             <p className="chat-thinking">正在思考…</p>
                           )}
@@ -433,6 +448,17 @@ export function ChatPage() {
             >
               <span aria-hidden="true">✦</span>
               深度思考
+            </button>
+            <button
+              type="button"
+              className={`chat-toggle${webSearch ? ' chat-toggle-active' : ''}`}
+              aria-pressed={webSearch}
+              disabled={streaming}
+              title="开启后模型会先联网搜索再回答，并标注来源"
+              onClick={() => setWebSearch((value) => !value)}
+            >
+              <span aria-hidden="true">🌐</span>
+              联网搜索
             </button>
           </div>
           <form className="chat-composer" onSubmit={handleSubmit}>

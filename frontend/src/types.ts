@@ -28,11 +28,17 @@ export interface Source {
   site_name?: string | null
 }
 
+/** 联网搜索的一次动作：搜索、打开网页、页内查找或阅读链接。 */
+export type ToolAction =
+  | { type: 'search'; queries: string[] }
+  | { type: 'open_page' | 'find_in_page'; url: string; pattern?: string }
+  | { type: 'read_link'; url: string }
+
 /** 联网搜索的一次动作，随 tool 事件推送。 */
 export interface ToolEvent {
   step: number
   status: 'started' | 'completed'
-  action: { type: 'search'; queries: string[] } | { type: 'open_page' | 'find_in_page'; url: string; pattern?: string }
+  action: ToolAction
   sources?: Source[]
   page?: { url: string; title: string | null; published_at?: string | null } | null
   error?: { code?: string } | null

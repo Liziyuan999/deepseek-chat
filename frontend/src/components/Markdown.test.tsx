@@ -46,3 +46,36 @@ describe('Markdown', () => {
     expect(html).toContain('rel="noopener noreferrer"')
   })
 })
+
+describe('Markdown 引用角标', () => {
+  it('在引用结束位置显示来源角标，悬停带标题与链接', () => {
+    const html = renderToStaticMarkup(
+      <Markdown
+        content="瑞典皇家科学院宣布结果。后续说明。"
+        annotations={[{ url: 'https://example.com/news', title: '来源标题', start_index: 0, end_index: 12 }]}
+      />,
+    )
+    expect(html).toContain('class="md-cite"')
+    expect(html).toContain('href="https://example.com/news"')
+    expect(html).toContain('title="来源标题 — https://example.com/news"')
+    expect(html).toContain('target="_blank"')
+    expect(html).toContain('[1]')
+    expect(html.indexOf('结果。')).toBeLessThan(html.indexOf('md-cite'))
+    expect(html.indexOf('md-cite')).toBeLessThan(html.indexOf('后续说明'))
+  })
+
+  it('按 Unicode 码点计算位置并忽略非 http 链接', () => {
+    const html = renderToStaticMarkup(
+      <Markdown
+        content={'😀引用文字结束'}
+        annotations={[
+          { url: 'https://example.com/a', title: 'A', start_index: 0, end_index: 7 },
+          { url: 'javascript:alert(1)', title: '坏', start_index: 0, end_index: 1 },
+        ]}
+      />,
+    )
+    expect(html).toContain('href="https://example.com/a"')
+    expect(html).not.toContain('javascript:')
+    expect(html.indexOf('结束')).toBeLessThan(html.indexOf('md-cite'))
+  })
+})
