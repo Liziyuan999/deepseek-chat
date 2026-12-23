@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.db import Base, engine
-from app.routers import auth, conversations
+from app.routers import auth, chat, conversations
 
 
 @asynccontextmanager
@@ -33,6 +33,7 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(conversations.router)
+app.include_router(chat.router)
 
 
 @app.get("/api/health", tags=["health"])
