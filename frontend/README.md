@@ -23,11 +23,22 @@ npm run build
 
 构建产物输出到 `dist/`，由 Nginx 托管。
 
+## 测试
+
+```bash
+npm test
+```
+
 ## 目录结构
 
 ```
 src/
-├── main.tsx      入口
-├── App.tsx       路由
-└── index.css     全局样式
+├── main.tsx              入口
+├── App.tsx               路由
+├── index.css             全局样式
+├── types.ts              与后端约定的数据类型
+├── auth.ts               登录状态的定义
+├── api/                  后端接口调用、SSE 流解析
+├── components/           可复用组件
+└── pages/                页面
 ```
