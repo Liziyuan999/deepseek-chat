@@ -162,6 +162,32 @@ async def test_reasoning_deltas_are_streamed_and_saved(app_client, chat_upstream
     done_message = events[-1][1]["message"]
     assert done_message["content"] == "答案"
     assert done_message["reasoning_content"] == "思考"
+    assert chat_upstream.state.stream_requests[0]["thinking"] == {"type": "enabled"}
+
+
+@pytest.mark.asyncio
+async def test_deep_thinking_disabled_turns_off_reasoning(app_client, chat_upstream: MockDeepSeekServer):
+    client = app_client.client
+    headers = await _register_and_login(client)
+    # 即使上游误发了思考内容，关闭开关时也不应转发或保存
+    chat_upstream.state.chunks = reasoning_chunks(("不该出现",), ("直接回答",))
+
+    resp = await client.post(
+        CHAT, json={"content": "问题", "deep_thinking": False}, headers=headers
+    )
+    events = parse_sse(resp.text)
+    names = [name for name, _ in events]
+    assert "reasoning_delta" not in names
+    assert events[0][1]["deep_thinking"] is False
+    assert "".join(data["delta"] for name, data in events if name == "content_delta") == "直接回答"
+    done_message = events[-1][1]["message"]
+    assert done_message["content"] == "直接回答"
+    assert done_message["reasoning_content"] is None
+    assert chat_upstream.state.stream_requests[0]["thinking"] == {"type": "disabled"}
+
+    conversation_id = events[0][1]["conversation_id"]
+    history = (await client.get(f"{CONVERSATIONS}/{conversation_id}/messages", headers=headers)).json()
+    assert history[1]["reasoning_content"] is None
 
 
 @pytest.mark.asyncio

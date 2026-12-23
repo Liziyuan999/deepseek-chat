@@ -65,3 +65,4 @@
 | 2026-12-23 | 1 用户认证：注册、登录、JWT 鉴权、登录与注册页面 | `feature/auth` | 已完成 |
 | 2026-12-23 | 2 会话管理：会话列表、新建、重命名、删除、历史消息、聊天页侧边栏 | `feature/conversation-management` | 已完成 |
 | 2026-12-23 | 3 流式对话：SSE 对话接口、DeepSeek 流式转发、标题自动生成、聊天页与 Markdown 流式渲染 | `feature/sse-chat` | 已完成 |
+| 2026-12-23 | 4 深度思考：深度思考开关、思考过程流式展示、可折叠思考区块 | `feature/deep-thinking` | 已完成 |

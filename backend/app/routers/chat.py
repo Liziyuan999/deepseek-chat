@@ -186,8 +186,10 @@ async def chat_stream(
                     model=payload.model,
                     messages=upstream_messages,
                     timeout=timeout,
+                    deep_thinking=payload.deep_thinking,
                 ):
-                    if delta.reasoning:
+                    # 关闭深度思考时不转发也不保存思考内容
+                    if delta.reasoning and payload.deep_thinking:
                         reasoning_parts.append(delta.reasoning)
                         yield _sse("reasoning_delta", {"delta": delta.reasoning})
                     if delta.content:
