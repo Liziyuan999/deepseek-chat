@@ -1,0 +1,179 @@
+/* 助手气泡内的 Markdown 排版 */
+.md-code {
+  margin: 10px 0;
+  overflow: hidden;
+  background: #f6f8fa;
+  border: 1px solid #e1e4e8;
+  border-radius: 10px;
+}
+
+.md-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 6px 12px;
+  background: #eef1f4;
+  border-bottom: 1px solid #e1e4e8;
+  font-size: 12px;
+}
+
+.md-code-lang {
+  color: #5b6470;
+  font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+}
+
+.md-code-copy {
+  height: 24px;
+  padding: 0 8px;
+  color: #5b6470;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.md-code-copy:hover {
+  color: var(--text);
+  background: #fff;
+  border-color: #d0d7de;
+}
+
+.md-code pre {
+  margin: 0;
+  padding: 12px;
+  overflow-x: auto;
+  background: transparent;
+}
+
+.md-code code {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre;
+}
+
+.md-bubble > :first-child {
+  margin-top: 0;
+}
+
+.md-bubble > :last-child {
+  margin-bottom: 0;
+}
+
+.md-bubble p {
+  margin: 0.6em 0;
+}
+
+.md-bubble h1,
+.md-bubble h2,
+.md-bubble h3,
+.md-bubble h4 {
+  margin: 0.9em 0 0.45em;
+  line-height: 1.35;
+}
+
+.md-bubble h1 {
+  font-size: 1.35em;
+}
+
+.md-bubble h2 {
+  font-size: 1.2em;
+}
+
+.md-bubble h3 {
+  font-size: 1.08em;
+}
+
+.md-bubble ul,
+.md-bubble ol {
+  margin: 0.5em 0;
+  padding-left: 1.5em;
+}
+
+.md-bubble li {
+  margin: 0.2em 0;
+}
+
+.md-bubble li.task-list-item {
+  list-style: none;
+}
+
+.md-bubble li.task-list-item input {
+  margin: 0 0.4em 0 -1.3em;
+  vertical-align: middle;
+}
+
+.md-bubble blockquote {
+  margin: 0.6em 0;
+  padding: 0.1em 0.9em;
+  color: #5b6470;
+  border-left: 3px solid #cdd3dc;
+}
+
+.md-bubble a {
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.md-bubble a:hover {
+  text-decoration: underline;
+}
+
+.md-bubble code:not(.hljs) {
+  padding: 0.15em 0.35em;
+  background: #e8ebf0;
+  border-radius: 5px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+  font-size: 0.9em;
+}
+
+.md-bubble table {
+  display: block;
+  max-width: 100%;
+  margin: 0.7em 0;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.md-bubble th,
+.md-bubble td {
+  padding: 6px 10px;
+  border: 1px solid #dfe3e8;
+  text-align: left;
+}
+
+.md-bubble th {
+  background: #eef1f4;
+  font-weight: 600;
+}
+
+.md-bubble hr {
+  margin: 1em 0;
+  border: none;
+  border-top: 1px solid #dfe3e8;
+}
+
+.md-bubble img {
+  max-width: 100%;
+}
+
+/* 联网搜索回答中的引用角标 */
+.md-cite {
+  margin-left: 1px;
+  font-size: 0.72em;
+  line-height: 0;
+  vertical-align: super;
+}
+
+.md-cite-link {
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.md-cite-link:hover {
+  text-decoration: underline;
+}
