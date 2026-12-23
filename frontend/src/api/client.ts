@@ -1,4 +1,4 @@
-import type { TokenResponse, User } from '../types'
+import type { Conversation, Message, TokenResponse, User } from '../types'
 
 const TOKEN_KEY = 'deepseek_chat_token'
 
@@ -83,5 +83,29 @@ export const authApi = {
   },
   me(): Promise<User> {
     return request<User>('/auth/me')
+  },
+}
+
+export const conversationsApi = {
+  list(): Promise<Conversation[]> {
+    return request<Conversation[]>('/conversations')
+  },
+  create(title = ''): Promise<Conversation> {
+    return request<Conversation>('/conversations', {
+      method: 'POST',
+      body: JSON.stringify({ title }),
+    })
+  },
+  rename(id: number, title: string): Promise<Conversation> {
+    return request<Conversation>(`/conversations/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title }),
+    })
+  },
+  remove(id: number): Promise<void> {
+    return request<void>(`/conversations/${id}`, { method: 'DELETE' })
+  },
+  messages(id: number): Promise<Message[]> {
+    return request<Message[]>(`/conversations/${id}/messages`)
   },
 }
